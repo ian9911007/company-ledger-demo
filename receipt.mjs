@@ -363,7 +363,7 @@ async function performOCR(bitmap, onProgress, hasQR = false) {
     if (w) await timeout(w.terminate(), 2000).catch(() => {});
   }
 }
-export async function scanReceipt(file, { onProgress, allowOcr = true, supplementQr = true } = {}) {
+export async function scanReceipt(file, { onProgress, allowOcr = true, supplementQr = true, paddle = false } = {}) {
   if (!file?.size) return empty('未選擇照片，可手動輸入。');
   if (file.size > 25 * 1024 * 1024) return empty('照片超過 25 MB，請縮小照片後再試，或手動輸入。');
   if (typeof document === 'undefined') return empty('照片辨識須在瀏覽器執行；可先手動輸入。');
@@ -409,6 +409,25 @@ export async function scanReceipt(file, { onProgress, allowOcr = true, supplemen
       return qr;
     }
     if (!allowOcr) return empty('沒有辨識到發票 QR，請補填，或啟用照片文字辨識。');
+    if (paddle) {
+      try {
+        const { readPaddle } = await import('./paddle-receipt.mjs');
+        const rows = await timeout(readPaddle(file, onProgress), 100000);
+        const parsed = parseReceiptText(rows.text);
+        if (!rows.text) return empty('PaddleOCR 未讀到票面，請重拍或改用原辨識。');
+        if (rows.triplicate) {
+          parsed.total = rows.checkedTotal;
+          parsed.items = parsed.items.filter((i) => !/^(?:銷售額|銷售金額|未稅金額|營業稅|稅額|總計)/.test(i.name.replace(/\s/g, '')));
+          parsed.warning += rows.checkedTotal === null
+            ? ' 三聯式金額未能交叉驗算，請從原照補入總計。'
+            : ' 銷售額加稅額與總計相符，仍請核對原照。';
+        }
+        return { ...parsed, source: 'paddle' };
+      } catch (e) {
+        console.warn('PaddleOCR unavailable:', e?.name, e?.message);
+        return empty('本機 PaddleOCR 無法載入或辨識逾時，可改用原辨識或手動補填。');
+      }
+    }
     try {
       return await performOCR(bitmap, onProgress);
     } catch (e) {

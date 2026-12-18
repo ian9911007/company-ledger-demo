@@ -363,7 +363,8 @@ function review() {
         '<div class="actions" style="margin-top:10px">' +
         btn('重拍', 'camera') +
         btn('換圖', 'choose') +
-        (r.photo && !scanBusy ? btn('重新辨識', 'retry') : '') +
+        (r.photo && !scanBusy ? btn(shared ? '重新辨識' : '手寫票辨識（PaddleOCR）', 'retry') : '') +
+        (r.photo && !scanBusy && !shared ? btn('改用原辨識', 'retry-legacy') : '') +
         '</div>' +
         fileControls() +
         '<p id="scan" role="status" class="notice ' +
@@ -732,7 +733,7 @@ function readPhoto(file) {
     reader.readAsDataURL(file);
   });
 }
-async function photo(file, retry = false) {
+async function photo(file, retry = false, paddle = !shared) {
   if (!file || scanBusy) return;
   capture();
   if (!draft) {
@@ -748,7 +749,11 @@ async function photo(file, retry = false) {
   const update = (stage, n) => {
     if (draft !== r || !scanBusy || page !== 'new') return;
     scanInfo =
-      stage === 'qr'
+      stage === 'paddle-loading'
+        ? '載入手機端辨識模型…首次需下載模型與引擎。'
+        : stage === 'paddle-running'
+          ? 'PaddleOCR 正在本機辨識…'
+          : stage === 'qr'
         ? '掃描發票 QR…'
         : stage === 'recognizing text'
           ? '票面 OCR 辨識中 ' + Math.round(n * 100) + '%'
@@ -767,9 +772,14 @@ async function photo(file, retry = false) {
     }
     render(false);
     const { scanReceipt } = await import('./receipt.mjs');
-    const scan = await scanReceipt(file, { onProgress: update });
+    const scan = await scanReceipt(file, { onProgress: update, paddle, supplementQr: !paddle });
     if (draft !== r) return;
     capture();
+    // Clear earlier automatic suggestions on re-scan, never the user's edits.
+    if (retry) {
+      for (const k of Object.keys(auto)) if (!touched.has(k)) r[k] = k === 'items' ? [] : '';
+      auto = {};
+    }
     const values = { ...scan, name: scan.items[0]?.name, amount: scan.total };
     const missing = [];
     for (const k of [...Object.keys(labels), 'name']) {
@@ -783,7 +793,7 @@ async function photo(file, retry = false) {
     }
     suspicious = [...new Set(['amount', ...missing])];
     scanInfo =
-      { both: 'QR ＋ 票面 OCR', qr: 'QR', ocr: '票面 OCR', manual: '未辨識成功' }[scan.source] +
+      { both: 'QR ＋ 票面 OCR', qr: 'QR', ocr: '票面 OCR', paddle: 'PaddleOCR（本機）', manual: '未辨識成功' }[scan.source] +
       '。' +
       scan.warning +
       (missing.length ? ' 未讀到：' + missing.map((k) => labels[k]).join('、') + '。' : '') +
@@ -858,6 +868,9 @@ document.addEventListener('click', async (e) => {
     case 'retry':
       await photo(draft.photo, true);
       break;
+    case 'retry-legacy':
+      await photo(draft.photo, true, false);
+      break;
     case 'cat':
       searchOpen = false;
       filter = { ...freshFilter(), category: x };
@@ -892,7 +905,7 @@ document.addEventListener('click', async (e) => {
         const sample = await fetch('./sample-receipt.png');
         if (!sample.ok) throw Error();
         const file = await sample.blob();
-        if (page === 'new' && !draft) await photo(file);
+        if (page === 'new' && !draft) await photo(file, false, false);
       } catch {
         say('無法讀取示範發票，請重試。');
       }

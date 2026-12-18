@@ -10,3 +10,9 @@
 
 - [jsQR 授權](vendor/jsqr-LICENSE.txt)
 - [Tesseract.js、辨識核心及字庫授權](vendor/ocr/NOTICE.txt)
+
+### 手寫票辨識測試
+
+拍照或選圖後，先讀 QR；沒有可用 QR 就在同一頁用 PP-OCRv6 Small 處理。不用安裝 App，模型與引擎由本站載入，照片不送往辨識服務。首次載入下載模型與引擎約 67 MB（未壓縮資源總量）；之後同一分頁重用引擎。瀏覽器若清除快取，下回可能需要重新下載。可在同一頁選「改用原辨識」。三聯式只有讀到銷售額、稅額、總計三項且算式吻合，才帶入總金額。這是試驗入口，只用假資料；正式共用帳本不變。
+
+- [PaddleOCR / ONNX Runtime 第三方聲明與重建資訊](vendor/paddle/NOTICE.txt)
